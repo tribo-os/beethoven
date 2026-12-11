@@ -54,7 +54,7 @@ function renderNav(){
   heading.append(element('h2','Sua biblioteca'),create);library.append(heading);
   library.append(choose('Todas as músicas',()=>{selectView();gallery.querySelector('.track')?.scrollIntoView({block:'start'});},'♫'),
     choose('Curtidas',()=>selectView(null,null,true),'♥'));
-  for(const list of state.playlists.filter(p=>p.nome!=='♥'))library.append(choose(list.nome,()=>selectView(null,list),'♬'));
+  for(const list of state.playlists.filter(p=>p.nome!=='♥'))library.append(choose(list.nome+" · "+list.faixas.length,()=>selectView(null,list),'♬'));
   nav.replaceChildren(menu,library);
 }
 function editList(list,remove=false){
