@@ -1,12 +1,11 @@
 import {cutBackdrop} from './portrait.js';
 import {request} from './audio-api.js';
 
-export function openSettings(){
-  if(document.querySelector('.beethoven-settings'))return;
-  const dialog=document.createElement('dialog');
-  dialog.className='beethoven-settings';
-  dialog.setAttribute('aria-label','Perfil e configurações');
-  dialog.innerHTML=`<header><h2>Perfil e configurações</h2><button type="button" aria-label="Fechar">×</button></header>
+export function createSettingsPage(){
+  const page=document.createElement('section');
+  page.className='beethoven-settings';
+  page.setAttribute('aria-label','Perfil e configurações');
+  page.innerHTML=`<header><h2>Perfil e configurações</h2></header>
   <nav aria-label="Configurações"><button>Perfil</button><button>Servidores</button><button>Privacidade</button></nav>
   <section><div class="music-profile"><span></span></div><h3 data-name></h3><p data-account></p>
   <label>Fundo do perfil no Beethoven <input type="color" disabled></label>
@@ -14,10 +13,7 @@ export function openSettings(){
   <label hidden data-cut-label><span><input type="checkbox" data-cut> Remover fundo uniforme da foto</span></label><button data-reset disabled>Restaurar fundo</button><p role="status"></p></section>
   <section hidden><h3>ComfyUI</h3><label>Endereço do servidor<input type="url" placeholder="http://127.0.0.1:8188"></label><button data-save>Testar e salvar</button><p role="status"></p></section>
   <section hidden><h3>Privacidade</h3><p>A biblioteca pertence à sua conta do Tribo. O servidor ComfyUI selecionado recebe os dados usados na geração musical.</p></section>`;
-  document.body.append(dialog);dialog.showModal();
-  dialog.querySelector('header button').onclick=()=>dialog.close();
-  dialog.onclose=()=>dialog.remove();
-  const pages=[...dialog.querySelectorAll('section')],tabs=[...dialog.querySelectorAll('nav button')];
+  const pages=[...page.querySelectorAll('section')],tabs=[...page.querySelectorAll('nav button')];
   function select(i){pages.forEach((p,n)=>p.hidden=n!==i);tabs.forEach((b,n)=>b.setAttribute('aria-pressed',String(i===n)));}
   tabs.forEach((b,i)=>b.onclick=()=>select(i));select(0);
   const [profile,servers]=pages;
@@ -51,4 +47,5 @@ export function openSettings(){
   button.onclick=async()=>{address.disabled=button.disabled=true;status.textContent='Verificando o YuE2…';
     try{address.value=(await request('servidor',{},'POST',{url:address.value.trim()})).url;status.textContent='Conexão verificada. Endereço salvo.';}
     catch(e){status.textContent=e.message;}finally{address.disabled=button.disabled=false;}};
+  return page;
 }

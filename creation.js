@@ -1,10 +1,10 @@
-import {openSettings} from './settings.js';
+import {createSettingsPage} from './settings.js';
 import {voiceEditor} from './voice-editor.js';
 import {iconButton,audioFile,download,master} from './studio-actions.js';
 import {artwork} from './capas.js';
 import {request} from './audio-api.js';
 
-export function studio(refresh,play,library){
+export function studio(refresh,play,library,initialSection="edit"){
   if(document.querySelector('.composition'))return;
   const dialog=document.createElement('article');
   dialog.className='composition';
@@ -113,14 +113,31 @@ export function studio(refresh,play,library){
   }
   const showError=e=>status.textContent=e.message;
   const rail=dialog.querySelector('.studio-rail');
+  const compositionBody=dialog.querySelector('.studio-body');
+  let settingsPage;
+  function selectSection(section){
+    const settings=section==='shield';
+    if(settings && !settingsPage){
+      settingsPage=createSettingsPage();
+      dialog.append(settingsPage);
+    }
+    compositionBody.hidden=settings;
+    if(settingsPage)settingsPage.hidden=!settings;
+    for(const item of rail.children){
+      if(item.dataset.section===section)item.setAttribute('aria-current','page');
+      else item.removeAttribute('aria-current');
+    }
+  }
   rail.replaceChildren();
   for(const [icon,label] of [['home','Início'],['edit','Criar música'],['search','Buscar'],['library','Playlists'],['heart','Curtidas'],['shield','Perfil e configurações']]){
-    rail.append(iconButton(icon,label,()=>{
-      if(icon==='edit'){form.elements.estilo.focus();return}
-      if(icon==='shield'){openSettings();return}
+    const item=iconButton(icon,label,()=>{
+      if(icon==='edit'){selectSection(icon);form.elements.estilo.focus();return}
+      if(icon==='shield'){selectSection(icon);return}
       dialog.close();library.navigate(label);
-    }));
+    });
+    item.dataset.section=icon;rail.append(item);
   }
+  selectSection(initialSection);
   dialog.close=()=>{clearTimeout(timer);editor.dispose();image?.close();document.removeEventListener('beethoven:favoritos',syncLikes);dialog.remove()};
   const syncLikes=()=>{const btn=inspector.querySelector('[data-favorite]');if(btn)btn.setAttribute('aria-pressed',String(library.liked(btn.dataset.favorite)))};
   document.addEventListener('beethoven:favoritos',syncLikes);

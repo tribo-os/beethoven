@@ -1,4 +1,3 @@
-import {openSettings} from './settings.js';
 import {iconButton as settingsButton} from './studio-actions.js';
 import {iconButton} from './studio-actions.js';
 import {studio,importMusic} from './creation.js';
@@ -62,7 +61,7 @@ function renderNav(){
   library.append(choose('Todas as músicas',()=>{selectView();gallery.querySelector('.track')?.scrollIntoView({block:'start'});},'♫'),
     choose('Curtidas',()=>selectView(null,null,true),'♥'));
   for(const list of state.playlists.filter(p=>p.nome!=='♥'))library.append(choose(list.nome+" · "+list.faixas.length,()=>selectView(null,list),'♬'));
-  menu.append(choose('Criar música',()=>studio(refreshLibrary,async path=>{
+  const openStudio=section=>studio(refreshLibrary,async path=>{
     await refreshLibrary();
     const track=state.tracks.find(t=>t.path===path);
     if(track)await start(track,state.tracks);
@@ -71,8 +70,9 @@ function renderNav(){
     else if(name==='Curtidas')selectView(null,null,true);
     else if(name==='Playlists'){selectView();nav.querySelector('.my-library').scrollIntoView({block:'nearest'});}
     else selectView();
-  }}),'♫'),choose('Adicionar arquivos',()=>picker.click(),'＋'));
-  nav.replaceChildren(menu,library,settingsButton('shield','Perfil e configurações',openSettings));
+  }},section);
+  menu.append(choose('Criar música',()=>openStudio('edit'),'♫'),choose('Adicionar arquivos',()=>picker.click(),'＋'));
+  nav.replaceChildren(menu,library,settingsButton('shield','Perfil e configurações',()=>openStudio('shield')));
 }
 function editList(list,remove=false){
   const dlg=element('dialog'),form=element('section');
