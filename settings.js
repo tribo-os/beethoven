@@ -1,3 +1,4 @@
+import {cutBackdrop} from './portrait.js';
 import {request} from './audio-api.js';
 
 export function openSettings(){
@@ -10,7 +11,7 @@ export function openSettings(){
   <section><div class="music-profile"><span></span></div><h3 data-name></h3><p data-account></p>
   <label>Fundo do perfil no Beethoven <input type="color" disabled></label>
   <label>Imagem de fundo <input type="file" accept="image/*" disabled></label>
-  <button data-reset disabled>Restaurar fundo</button><p role="status"></p></section>
+  <label hidden data-cut-label><span><input type="checkbox" data-cut> Remover fundo uniforme da foto</span></label><button data-reset disabled>Restaurar fundo</button><p role="status"></p></section>
   <section hidden><h3>ComfyUI</h3><label>Endereço do servidor<input type="url" placeholder="http://127.0.0.1:8188"></label><button data-save>Testar e salvar</button><p role="status"></p></section>
   <section hidden><h3>Privacidade</h3><p>A biblioteca pertence à sua conta do Tribo. O servidor ComfyUI selecionado recebe os dados usados na geração musical.</p></section>`;
   document.body.append(dialog);dialog.showModal();
@@ -26,7 +27,14 @@ export function openSettings(){
   request('perfil').then(account=>{
     profile.querySelector('[data-name]').textContent=account.nome;
     profile.querySelector('[data-account]').textContent=account.usuario;
-    if(account.foto){const img=new Image();img.alt=account.nome;img.src=account.foto;avatar.append(img);}
+    if(account.foto){const img=new Image();img.alt=account.nome;avatar.append(img);
+      const toggle=profile.querySelector('[data-cut]'),key='beethoven:portrait-cut:'+account.usuario;
+      const original=new Image();original.onload=()=>{
+        profile.querySelector('[data-cut-label]').hidden=false;
+        toggle.checked=localStorage.getItem(key)==='1';
+        const draw=()=>{img.src=toggle.checked?cutBackdrop(original):account.foto;avatar.style.background=toggle.checked?'transparent':'';};
+        toggle.onchange=()=>{localStorage.setItem(key,toggle.checked?'1':'0');draw();};draw();
+      };original.src=account.foto;}
     else avatar.textContent=account.nome.split(/\s+/).slice(0,2).map(n=>n[0]).join('').toUpperCase();
     const key='beethoven:profile-background:'+account.usuario;
     function apply(value){preview.style.backgroundImage=value.startsWith('data:image/jpeg;base64,')?'url('+value+')':'';preview.style.backgroundColor=/^#[\da-f]{6}$/i.test(value)?value:'';color.value=preview.style.backgroundColor?value:'#354045';}
