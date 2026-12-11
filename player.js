@@ -147,10 +147,11 @@ async function start(t,queue){
   }catch(e){if(seq===state.seq)report(e);}
 }
 function skip(delta){
+  if(state.current && delta>0 && state.shuffle && state.queue.length>1){const others=state.queue.filter(t=>t.path!==state.current.path);return start(others[Math.floor(Math.random()*others.length)],state.queue)}
   const i=state.queue.findIndex(t=>t.path===state.current?.path)+delta;
   if(state.queue[i])return start(state.queue[i],state.queue);
 }
-function nowPlaying(){if(!player)return;const info=player.querySelector('.now');info.replaceChildren(artwork(state.current),element('strong',state.current?.title||'Selecione uma faixa'));const toggle=player.querySelector('.toggle');toggle.dataset.icon=audio.paused?'play':'pause';toggle.setAttribute('aria-label',audio.paused?'Reproduzir':'Pausar');}
+function nowPlaying(){if(!player)return;const info=player.querySelector('.now');const credits=element('span',undefined,'credits');credits.append(element('strong',state.current?.title||'Selecione uma faixa'),element('small',state.current?.artist||''));info.replaceChildren(artwork(state.current),credits);const toggle=player.querySelector('.toggle');toggle.dataset.icon=audio.paused?'play':'pause';toggle.setAttribute('aria-label',audio.paused?'Reproduzir':'Pausar');}
 function setupPlayer(){
   if(!player)return;
   const seek=element('input');seek.type='range';seek.min=0;seek.max=0;seek.step=.1;seek.setAttribute('aria-label','Posição na faixa');seek.oninput=()=>{if(Number.isFinite(audio.duration))audio.currentTime=Number(seek.value);};
@@ -162,7 +163,10 @@ function setupPlayer(){
   for(const [control,icon] of [[previous,'previous'],[toggle,'play'],[next,'next']]){
     control.classList.add('paje-icon-button');control.dataset.icon=icon;control.setAttribute('aria-label',control.title);
   }
-  controls.append(previous,toggle,next);timeline.append(time,seek,end);transport.append(controls,timeline);
+  const shuffle=button('⤨',()=>{state.shuffle=!state.shuffle;shuffle.setAttribute('aria-pressed',String(state.shuffle));});
+  const repeat=button('↻',()=>{audio.loop=!audio.loop;repeat.setAttribute('aria-pressed',String(audio.loop));});
+  for(const [b,title] of [[shuffle,'Ordem aleatória'],[repeat,'Repetir faixa']]){b.title=title;b.setAttribute('aria-label',title);b.setAttribute('aria-pressed','false');}
+  controls.append(shuffle,previous,toggle,next,repeat);timeline.append(time,seek,end);transport.append(controls,timeline);
   const volumeBox=element('label',undefined,'volume');const speaker=element('span',undefined,'paje-control-icon');speaker.dataset.icon='volume';speaker.setAttribute('aria-hidden','true');volumeBox.title='Volume';volumeBox.append(speaker,volume);
   player.append(element('div',undefined,'now'),transport,volumeBox);
   audio.ondurationchange=()=>end.textContent=format(audio.duration);
