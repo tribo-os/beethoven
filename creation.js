@@ -56,6 +56,33 @@ export function studio(refresh,play,library){
   modes.forEach((button,index)=>button.onclick=()=>setMode(index));setMode(0);
   const voicePane=form.querySelector('.voice-edit');
   const editor=voiceEditor(voicePane,e=>status.textContent=e.message);
+  const transcribe=document.createElement('button');
+  transcribe.type='button';
+  transcribe.textContent='Transcrever trecho como letra';
+  const mixLabel=document.createElement('label');
+  const mix=document.createElement('input');mix.type='checkbox';mix.checked=true;
+  mixLabel.className='instrumental';mixLabel.append(mix,'Incluir voz original na mixagem');
+  voicePane.append(transcribe,mixLabel);
+  transcribe.onclick=async()=>{
+    transcribe.disabled=true;
+    const note=voicePane.querySelector('output');
+    try {
+      const file=editor.file();
+      if(!file)throw Error('Grave ou escolha um som da biblioteca.');
+      const {transcribeClip}=await import('./transcribe-clip.js');
+      const text=await transcribeClip(file,form.elements.idioma.value,message=>note.textContent=message);
+      const lyrics=form.elements.letra;
+      if(!text)throw Error('O Whisper não reconheceu palavras nesse trecho.');
+      if(!voicePane.isConnected)return;
+      const combined=[lyrics.value.trim(),text].filter(Boolean).join('\n');
+      if(combined.length>lyrics.maxLength)throw Error('A letra excede o tamanho permitido.');
+      lyrics.value=combined;
+      mix.checked=false;form.elements.instrumental.checked=false;
+      note.textContent='Letra pronta para revisar. O YuE2 vai cantar o texto.';
+      lyrics.focus();
+    } catch(error){note.textContent=error.message}
+    finally{transcribe.disabled=false}
+  };
   for(const button of form.querySelectorAll('[data-tag],[data-part]')){
     button.onclick=()=>{
       const part=button.dataset.part;
@@ -156,7 +183,7 @@ export function studio(refresh,play,library){
     try{
       const data=Object.fromEntries(new FormData(form));data.instrumental=form.elements.instrumental.checked;delete data.imagem;delete data.voz;
       if(data.seed==='')delete data.seed;else data.seed=Number(data.seed);
-      const voice=voicePane.hidden?null:editor.file();
+      const voice=voicePane.hidden||!mix.checked?null:editor.file();
       if(voice){status.textContent='Enviando gravação…';data.referencia=await importMusic(voice);}
       data.ganho=Number(data.ganho||100);
       data.capa=canvas.toDataURL('image/jpeg',0.85).split(',')[1];data.rascunho=true;data.segundos=Number(data.segundos);
