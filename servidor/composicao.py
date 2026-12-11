@@ -5,6 +5,7 @@ import hashlib
 import re
 import json
 import os
+import pwd
 import secrets
 import subprocess
 import tempfile
@@ -35,6 +36,7 @@ class Composition(BaseModel):
     entrada: float = Field(default=0,ge=0,le=899)
     ganho: int = Field(default=100,ge=10,le=150)
     idioma: str = Field(default='',pattern='^(|pt|en|es)$')
+    vocal: str = Field(default="auto",pattern="^(auto|masculina|feminina)$")
     instrumental: bool = False
     temperatura: float = Field(default=1.25,ge=0.01,le=5)
     top_p: float = Field(default=.95,ge=.01,le=1)
@@ -50,9 +52,25 @@ def endpoint():
     config=Path('/usr/local/etc/tribo-comfyui.url')
     return (config.read_text().strip() if config.exists() else 'http://127.0.0.1:8188').rstrip('/')
 
-def call(path, payload=None):
+class ComfyServer(BaseModel):
+    url: str = Field(min_length=1,max_length=2048)
+
+
+def server_url(raw):
+    try:
+        url=urllib.parse.urlsplit(raw.strip())
+        port=url.port
+        if (url.scheme not in ('http','https') or not url.hostname or url.username is not None
+                or url.password is not None or url.query or url.fragment or any(c.isspace() for c in raw.strip())):
+            raise ValueError()
+    except ValueError:
+        raise HTTPException(422,'Informe um endereço HTTP ou HTTPS válido.')
+    return url.geturl().rstrip('/')
+
+
+def call(path, payload=None, server=None):
     body=None if payload is None else json.dumps(payload).encode()
-    req=urllib.request.Request(endpoint()+path,data=body,headers={'Content-Type':'application/json'})
+    req=urllib.request.Request((server or endpoint())+path,data=body,headers={'Content-Type':'application/json'})
     return urllib.request.urlopen(req,timeout=10)
 
 def save(path, data):
@@ -63,6 +81,29 @@ def save(path, data):
 def creation_router(music):
     routes=APIRouter()
     mutex=threading.Lock()
+    config=Path(pwd.getpwuid(os.getuid()).pw_dir)/'.config'/'tribo'/'beethoven'/'servidor.json'
+
+    def current_server():
+        return server_url(json.loads(config.read_text())['url']) if config.is_file() else endpoint()
+
+    @routes.get('/servidor')
+    def get_server():
+        return {'url':current_server()}
+
+    @routes.post('/servidor')
+    def set_server(value: ComfyServer):
+        url=server_url(value.url)
+        try:
+            with call('/object_info/YuE2GenerateMusic',server=url) as stream:
+                info=json.loads(stream.read(1000000))
+            if not isinstance(info,dict) or 'YuE2GenerateMusic' not in info:
+                raise ValueError()
+        except (ValueError,OSError):
+            raise HTTPException(422,'Não foi possível confirmar o YuE2 nesse servidor.')
+        config.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
+        save(config,{'url':url})
+        return {'url':url}
+
     def checked(path):
         if path.resolve()!=path or not path.is_relative_to(music):
             raise HTTPException(409,'Pasta de criação indisponível')
@@ -131,6 +172,8 @@ def creation_router(music):
         graph['53']['inputs']['seed']=recipe['seed']
         graph['54']['inputs']['value']=('Instrumental accompaniment, no vocals. ' if value.referencia or value.instrumental else '')+value.estilo
         if value.idioma and not (value.instrumental or value.referencia):
+            if value.vocal != 'auto':
+                graph['54']['inputs']['value'] += ', '+{'masculina':'male solo singing voice','feminina':'female solo singing voice'}[value.vocal]
             graph['54']['inputs']['value']+=', vocals in '+{'pt':'Brazilian Portuguese','en':'English','es':'Spanish'}[value.idioma]
         graph['55']['inputs']['value']='' if value.referencia or value.instrumental else value.letra
         graph['46']['inputs'].update(temperature=value.temperatura,top_p=value.top_p,top_k=value.top_k)
@@ -162,11 +205,12 @@ def creation_router(music):
         with mutex:
             recipe=json.loads(file.read_text())
             if recipe['status'] not in ('rascunho','falhou'):return {'id':str(job)}
+            recipe['servidor']=current_server()
             recipe['status']='enviando'
             save(file,recipe)
         graph=recipe['workflow']
         try:
-            with call('/prompt',{'prompt':graph}) as response:
+            with call('/prompt',{'prompt':graph},recipe['servidor']) as response:
                 recipe['prompt_id']=json.load(response)['prompt_id']
             recipe['status']='na fila'
         except (OSError,ValueError,KeyError) as exc:
@@ -194,14 +238,14 @@ def creation_router(music):
             if recipe['status']=='na fila':
                 try:
                     ident=recipe['prompt_id']
-                    with call('/history/'+ident) as response: result=json.load(response).get(ident,{})
+                    with call('/history/'+ident,server=recipe.get('servidor')) as response: result=json.load(response).get(ident,{})
                     if result.get('status',{}).get('status_str')=='error':
                         recipe['status']='falhou'
                     elif result.get('status',{}).get('completed'):
                         audio=result['outputs']['10']['audio'][0]
                         if audio.get('type')!='output':raise ValueError('tipo')
                         params={k:audio[k] for k in ('filename','subfolder','type')}
-                        with call('/view?'+urllib.parse.urlencode(params)) as stream:
+                        with call('/view?'+urllib.parse.urlencode(params),server=recipe.get('servidor')) as stream:
                             with tempfile.NamedTemporaryFile(dir=dst,delete=False) as temp:
                                 try:
                                     shutil.copyfileobj(stream,temp)
@@ -231,7 +275,21 @@ def creation_router(music):
                     if recipe['status']!='na fila':save(file,recipe)
                 except (OSError,KeyError,ValueError,IndexError) as exc:
                     raise HTTPException(502,'Não foi possível obter o resultado do ComfyUI') from exc
-        return {k:v for k,v in recipe.items() if k!='workflow'}
+        response={k:v for k,v in recipe.items() if k!='workflow'}
+        if recipe['status']=='na fila':
+            response['fase']='Aguardando o YuE2'
+            try:
+                with call('/queue',server=recipe.get('servidor')) as stream: queue=json.load(stream)
+                if any(row[1]==ident for row in queue.get('queue_running',[])):
+                    response['fase']='Gerando áudio no YuE2'
+                else:
+                    for position,row in enumerate(queue.get('queue_pending',[]),1):
+                        if row[1]==ident:
+                            response['fase']=f'Na fila · posição {position}'
+                            break
+            except (OSError,ValueError,IndexError):
+                response['fase']='Consultando o estado do YuE2'
+        return response
 
     @routes.get('/criacoes')
     def list_jobs():

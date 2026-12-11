@@ -9,6 +9,7 @@ export function studio(refresh,play,library){
   dialog.className='composition';
   dialog.innerHTML=`<nav class="studio-rail"><button type="button" aria-label="Voltar à biblioteca" title="Biblioteca">♫</button><button type="button" aria-label="Editar composição" title="Criar música">✎</button></nav>
 <div class="studio-body"><div class="edit-pane"><header><h2>Criar música</h2></header><form id="composition-editor">
+<details class="comfy-settings"><summary>Servidor ComfyUI</summary><label>Endereço do servidor<input type="url" data-server-url placeholder="http://127.0.0.1:8188"></label><button type="button" data-server-save>Testar e salvar</button><output role="status" data-server-state></output></details>
 <div class="studio-modes" role="group" aria-label="Modo de criação"><button type="button" aria-pressed="true">Simples</button><button type="button" aria-pressed="false">Personalizado</button></div><fieldset><legend>Composição</legend>
 <label>Idioma da voz<select name="idioma"><option value="pt">Português</option><option value="en">English</option><option value="es">Español</option></select></label><label class="instrumental"><input type="checkbox" name="instrumental">Instrumental</label><label>Voz cantada<select name="vocal"><option value="auto">Automática</option><option value="masculina">Masculina</option><option value="feminina">Feminina</option></select></label><label>Descrição musical<textarea name="estilo" required maxlength="1600" rows="3" placeholder="Descreva o ritmo, os instrumentos e o clima da faixa"></textarea></label>
 <div class="studio-tags" aria-label="Adicionar estilo"><button type="button" data-tag="Bossa nova">Bossa nova</button><button type="button" data-tag="Eletrônica">Eletrônica</button><button type="button" data-tag="Acústico">Acústico</button></div>
@@ -21,6 +22,20 @@ export function studio(refresh,play,library){
 `;
   document.querySelector('main').append(dialog);
   const form=dialog.querySelector('form'),list=dialog.querySelector('section'),status=dialog.querySelector('output');
+  const serverInput=form.querySelector('[data-server-url]');
+  const serverSave=form.querySelector('[data-server-save]');
+  const serverState=form.querySelector('[data-server-state]');
+  serverInput.disabled=serverSave.disabled=true;
+  request('servidor').then(value=>{serverInput.value=value.url}).catch(e=>{serverState.textContent=e.message})
+    .finally(()=>{serverInput.disabled=serverSave.disabled=false});
+  serverSave.onclick=async()=>{
+    serverState.textContent='Verificando o YuE2…';serverInput.disabled=serverSave.disabled=true;
+    try{
+      const saved=await request('servidor',{},'POST',{url:serverInput.value.trim()});
+      serverInput.value=saved.url;serverState.textContent='Conexão verificada. Endereço salvo.';
+    }catch(e){serverState.textContent=e.message}
+    finally{serverInput.disabled=serverSave.disabled=false}
+  };
   const canvas=form.querySelector('canvas'),ctx=canvas.getContext('2d');
   let image=null;
   function draw(){
