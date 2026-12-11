@@ -1,22 +1,23 @@
+import {iconButton,audioFile,download,master} from './studio-actions.js';
 import {artwork} from './capas.js';
 import {request} from './audio-api.js';
 
-export function studio(refresh,play){
+export function studio(refresh,play,library){
   if(document.querySelector('.composition'))return;
   const dialog=document.createElement('article');
   dialog.className='composition';
   dialog.innerHTML=`<nav class="studio-rail"><button type="button" aria-label="Voltar à biblioteca" title="Biblioteca">♫</button><button type="button" aria-label="Editar composição" title="Criar música">✎</button></nav>
-<div class="studio-body"><div class="edit-pane"><header><h2>Criar música</h2><small>YuE2</small></header><form id="composition-editor">
+<div class="studio-body"><div class="edit-pane"><header><h2>Criar música</h2></header><form id="composition-editor">
 <div class="studio-modes" role="group" aria-label="Modo de criação"><button type="button" aria-pressed="true">Simples</button><button type="button" aria-pressed="false">Personalizado</button></div><fieldset><legend>Composição</legend>
-<label>Descrição musical<textarea name="estilo" required maxlength="1600" rows="3" placeholder="Descreva o ritmo, os instrumentos e o clima da faixa"></textarea></label>
+<label>Idioma da voz<select name="idioma"><option value="pt">Português</option><option value="en">English</option><option value="es">Español</option></select></label><label class="instrumental"><input type="checkbox" name="instrumental">Instrumental</label><label>Descrição musical<textarea name="estilo" required maxlength="1600" rows="3" placeholder="Descreva o ritmo, os instrumentos e o clima da faixa"></textarea></label>
 <div class="studio-tags" aria-label="Adicionar estilo"><button type="button" data-tag="Bossa nova">Bossa nova</button><button type="button" data-tag="Eletrônica">Eletrônica</button><button type="button" data-tag="Acústico">Acústico</button></div>
 <label class="custom-control">Letra<textarea name="letra" rows="4" maxlength="6000" placeholder="Escreva a letra ou deixe em branco para um instrumental"></textarea></label>
-<div class="studio-tags custom-control"><button type="button" data-part="[Verse]">+ Verso</button><button type="button" data-part="[Chorus]">+ Refrão</button><button type="button" data-part="[Bridge]">+ Ponte</button></div></fieldset>
+<div class="studio-tags custom-control"><button type="button" data-part="[Intro]">+ Introdução</button><button type="button" data-part="[Outro]">+ Final</button><button type="button" data-part="[Verse]">+ Verso</button><button type="button" data-part="[Chorus]">+ Refrão</button><button type="button" data-part="[Bridge]">+ Ponte</button></div></fieldset>
 <fieldset class="custom-control"><legend>Remix com sua voz</legend><label>Gravação vocal<input name="voz" type="file" accept=".mp3,.wav,.m4a,.flac,.ogg,.opus"></label>
 <small>A voz entra desde o início, sobre o acompanhamento gerado pelo YuE2.</small><audio controls hidden></audio>
 <label>Volume da voz<input type="range" name="ganho" min="10" max="150" value="100"></label></fieldset>
 <fieldset><legend>Ficha da faixa</legend><label>Título<input name="titulo" required maxlength="100"></label><div class="studio-pair"><label>Álbum<input name="album" required maxlength="100"></label><label>Artista<input name="artista" required maxlength="100"></label></div><div class="studio-pair"><label>Duração (s)<input name="segundos" type="number" min="5" max="180" value="30" required></label><label>Semente opcional<input type="number" name="seed" min="0" max="2147483647" placeholder="Aleatória"></label></div><div class="studio-art"><canvas width="400" height="400" aria-label="Capa do álbum"></canvas><label>Imagem do álbum<input name="imagem" type="file" accept="image/*"></label></div></fieldset>
-</form>
+<details class="custom-control advanced"><summary>Parâmetros avançados</summary><label>Temperatura<input name="temperatura" type="number" min=".01" max="5" step=".01" value="1.25"></label><label>Top P<input name="top_p" type="number" min=".01" max="1" step=".01" value=".95"></label><label>Top K<input name="top_k" type="number" min="1" max="1024" value="100"></label><label>Etapas de difusão<input name="etapas" type="number" min="1" max="64" value="32"></label></details></form>
 <footer><output role="status"></output><button type="submit" form="composition-editor">Salvar rascunho</button></footer></div><div class="songs-pane"><h3>Faixas</h3><section></section></div><aside class="inspector"><h3>Detalhes da faixa</h3><div></div></aside></div>
 `;
   document.querySelector('main').append(dialog);
@@ -73,27 +74,63 @@ export function studio(refresh,play){
   }
   let timer;
   const showError=e=>status.textContent=e.message;
-  dialog.querySelector('.studio-rail button').onclick=()=>dialog.close();
-  dialog.querySelector('.studio-rail button:last-child').onclick=()=>form.elements.estilo.focus();
-  dialog.close=()=>{clearTimeout(timer);if(previewURL)URL.revokeObjectURL(previewURL);image?.close();dialog.remove()};
+  const rail=dialog.querySelector('.studio-rail');
+  rail.replaceChildren();
+  for(const [icon,label] of [['home','Início'],['edit','Criar música'],['search','Buscar'],['library','Playlists'],['heart','Curtidas'],['shield','Privacidade']]){
+    rail.append(iconButton(icon,label,()=>{
+      if(icon==='edit'){form.elements.estilo.focus();return}
+      if(icon==='shield'){
+        const panel=document.createElement('dialog');panel.append(node('h3','Privacidade'),node('p','A biblioteca pertence à conta do Tribo. O áudio para geração é processado pelo ComfyUI configurado no sistema. Compartilhar ou baixar exporta a faixa selecionada.'),iconButton('eye','Voltar',()=>panel.close()));
+        dialog.append(panel);panel.onclose=()=>panel.remove();panel.showModal();return;
+      }
+      dialog.close();library.navigate(label);
+    }));
+  }
+  dialog.close=()=>{clearTimeout(timer);if(previewURL)URL.revokeObjectURL(previewURL);image?.close();document.removeEventListener('beethoven:favoritos',syncLikes);dialog.remove()};
+  const syncLikes=()=>{const btn=inspector.querySelector('[data-favorite]');if(btn)btn.setAttribute('aria-pressed',String(library.liked(btn.dataset.favorite)))};
+  document.addEventListener('beethoven:favoritos',syncLikes);
   let selected;
   const inspector=dialog.querySelector('.inspector>div');
   const node=(tag,text)=>{const el=document.createElement(tag);el.textContent=text??'';return el};
   function select(item){
     selected=item.id;
     for(const row of list.children)row.setAttribute('aria-pressed',String(row.dataset.id===selected));
-    inspector.replaceChildren(artwork(item),node('h2',item.titulo),node('p',item.artista),node('small',item.album));
-    const action=node('button',item.path?'▶  Ouvir':'Processar com YuE2');
-    action.disabled=!item.path&&!['rascunho','falhou'].includes(item.status);
-    action.onclick=async()=>{
-      action.disabled=true;
-      try{if(item.path)await play(item.path);else{await request('criacoes/'+item.id+'/processar',{},'POST',{});await update()}}
-      catch(error){showError(error)}finally{action.disabled=false}
-    };
-    inspector.append(action);
-    for(const [label,value] of [['Estilo',item.estilo],['Letra',item.letra],['Gravação',item.referencia?.split('/').pop()],['Modelo',item.modelo],['Semente',item.seed]]){
-      if(value!=null&&value!=='')inspector.append(node('h4',label),node('p',value));
+    const cover=node('div');cover.className='inspector-art';cover.append(artwork(item));
+    const act=(icon,label,handler)=>iconButton(icon,label,async event=>{
+      const button=event.currentTarget;button.disabled=true;
+      try{await handler()}catch(error){showError(error)}finally{button.disabled=false}
+    });
+    if(item.path)cover.append(act('play','Reproduzir '+item.titulo,()=>play(item.path)));
+    const heading=node('div');heading.className='song-heading';heading.append(node('h2',item.titulo));
+    const metadata=node('div');metadata.className='song-metadata';
+    heading.append(iconButton('eye','Mostrar ou ocultar informações',()=>metadata.hidden=!metadata.hidden));
+    inspector.replaceChildren(cover,heading,node('small',[item.artista,item.album].filter(Boolean).join(' · ')));
+    const actions=node('div');actions.className='song-actions';
+    actions.append(act('edit','Editar como nova versão',()=>{
+      setMode(1);
+      for(const key of ['titulo','album','artista','estilo','letra','idioma','segundos','seed','top_k','top_p','temperatura','etapas'])if(item[key]!=null)form.elements[key].value=item[key];
+      form.elements.titulo.value=item.titulo+' (versão)';form.elements.instrumental.checked=!!item.instrumental;draw();form.elements.titulo.focus();
+    }));
+    if(item.path){
+      actions.append(act('mix','Remasterizar em nova faixa',async()=>{status.textContent='Remasterizando…';await importMusic(await master(item));await update();status.textContent='Master salva na biblioteca.'}));
+      const like=act('heart','Curtir faixa',async()=>{await library.like(item.path);syncLikes()});like.dataset.favorite=item.path;actions.append(like);
+      actions.append(act('comment','Comentários locais',()=>{
+        const panel=document.createElement('dialog'),text=document.createElement('textarea'),key='beethoven:comentario:'+item.id;
+        text.value=localStorage.getItem(key)||'';text.setAttribute('aria-label','Comentário');const save=node('button','Salvar'),close=node('button','Cancelar');
+        save.onclick=()=>{localStorage.setItem(key,text.value);panel.close()};close.onclick=()=>panel.close();
+        panel.append(node('h3','Comentário neste navegador'),text,save,close);dialog.append(panel);panel.onclose=()=>panel.remove();panel.showModal();
+      }),act('share','Compartilhar faixa',async()=>{
+        const file=await audioFile(item);
+        if(navigator.canShare?.({files:[file]})){await navigator.share({files:[file],title:item.titulo});return}
+        download(file);status.textContent='Arquivo exportado para compartilhar.';
+      }),act('download','Baixar áudio',async()=>download(await audioFile(item))));
+    }else{
+      const process=node('button','Processar com YuE2');process.disabled=!['rascunho','falhou'].includes(item.status);
+      process.onclick=async()=>{process.disabled=true;try{await request('criacoes/'+item.id+'/processar',{},'POST',{});await update()}catch(e){showError(e);process.disabled=false}};actions.append(process);
     }
+    inspector.append(actions,metadata);syncLikes();
+    if(item.estilo){metadata.append(node('h4','Estilos e tags'));const tags=node('div');tags.className='song-tags';for(const tag of item.estilo.split(/[,;]/).map(t=>t.trim()).filter(Boolean))tags.append(node('span',tag));metadata.append(tags)}
+    for(const [label,value] of [['Letra',item.letra],['Modelo',item.modelo],['Semente',item.seed]])if(value!=null&&value!=='')metadata.append(node('h4',label),node('p',value));
   }
   async function update(){
     clearTimeout(timer);
@@ -125,7 +162,7 @@ export function studio(refresh,play){
   form.onsubmit=async event=>{
     event.preventDefault();const button=dialog.querySelector('button[type=submit]');button.disabled=true;
     try{
-      const data=Object.fromEntries(new FormData(form));delete data.imagem;delete data.voz;
+      const data=Object.fromEntries(new FormData(form));data.instrumental=form.elements.instrumental.checked;delete data.imagem;delete data.voz;
       if(data.seed==='')delete data.seed;else data.seed=Number(data.seed);
       const voice=form.elements.voz.files[0];
       if(voice&&!form.elements.voz.disabled){status.textContent='Enviando gravação…';data.referencia=await importMusic(voice);}

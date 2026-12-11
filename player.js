@@ -1,3 +1,4 @@
+import {iconButton} from './studio-actions.js';
 import {studio,importMusic} from './creation.js';
 import {globalEventBus} from '/paje-ui/js/core/EventBus.js';
 import {request} from "./audio-api.js";
@@ -63,7 +64,12 @@ function renderNav(){
     await refreshLibrary();
     const track=state.tracks.find(t=>t.path===path);
     if(track)await start(track,state.tracks);
-  }),'♫'),choose('Adicionar arquivos',()=>picker.click(),'＋'));
+  },{liked:path=>!!state.likes?.faixas.includes(path),like:async path=>{await toggleTrack({path},state.likes);nowPlaying();},navigate:name=>{
+    if(name==='Buscar'){selectView();gallery.querySelector('input').focus();}
+    else if(name==='Curtidas')selectView(null,null,true);
+    else if(name==='Playlists'){selectView();nav.querySelector('.my-library').scrollIntoView({block:'nearest'});}
+    else selectView();
+  }}),'♫'),choose('Adicionar arquivos',()=>picker.click(),'＋'));
   nav.replaceChildren(menu,library);
 }
 function editList(list,remove=false){
@@ -151,7 +157,9 @@ function skip(delta){
   const i=state.queue.findIndex(t=>t.path===state.current?.path)+delta;
   if(state.queue[i])return start(state.queue[i],state.queue);
 }
-function nowPlaying(){if(!player)return;const info=player.querySelector('.now');const credits=element('span',undefined,'credits');credits.append(element('strong',state.current?.title||'Selecione uma faixa'),element('small',state.current?.artist||''));info.replaceChildren(artwork(state.current),credits);const toggle=player.querySelector('.toggle');toggle.dataset.icon=audio.paused?'play':'pause';toggle.setAttribute('aria-label',audio.paused?'Reproduzir':'Pausar');}
+function nowPlaying(){if(!player)return;const info=player.querySelector('.now');const credits=element('span',undefined,'credits');credits.append(element('strong',state.current?.title||'Selecione uma faixa'),element('small',state.current?.artist||''));info.replaceChildren(artwork(state.current),credits);
+if(state.current){const like=iconButton('heart','Curtir faixa atual',async()=>{try{await toggleTrack(state.current,state.likes);nowPlaying();document.dispatchEvent(new Event('beethoven:favoritos'));}catch(e){report(e)}});like.setAttribute('aria-pressed',String(!!state.likes?.faixas.includes(state.current.path)));info.append(like);}
+const toggle=player.querySelector('.toggle');toggle.dataset.icon=audio.paused?'play':'pause';toggle.setAttribute('aria-label',audio.paused?'Reproduzir':'Pausar');}
 function setupPlayer(){
   if(!player)return;
   const seek=element('input');seek.type='range';seek.min=0;seek.max=0;seek.step=.1;seek.setAttribute('aria-label','Posição na faixa');seek.oninput=()=>{if(Number.isFinite(audio.duration))audio.currentTime=Number(seek.value);};
