@@ -10,10 +10,11 @@ export function voiceEditor(host,onError){
   <label>Volume da voz<input type="range" name="ganho" min="10" max="150" value="100"></label><div><button type="button" class="listen">Ouvir corte</button> <button type="button" class="remove">Remover voz</button></div>`;
   const select=host.querySelector('select'),audio=host.querySelector('audio'),record=host.querySelector('.record'),status=host.querySelector('output');
   const start=host.querySelector('[data-from]'),end=host.querySelector('[data-to]');
+  let cutSound;
   let buffer,stream,recorder,url='',name='',version=0,closed=false;
   function stopMic(){stream?.getTracks().forEach(track=>track.stop());stream=null}
   function clear(){
-    version++;audio.pause();audio.removeAttribute('src');audio.hidden=true;buffer=null;
+    version++;cutSound?.unload();cutSound=null;audio.pause();audio.removeAttribute('src');audio.hidden=true;buffer=null;
     if(url)URL.revokeObjectURL(url);url='';name='';start.value=0;end.value='';status.textContent='';
   }
   async function open(file){
@@ -55,7 +56,12 @@ export function voiceEditor(host,onError){
     finally{record.disabled=false}
   };
   function range(){const a=Number(start.value),b=Number(end.value);if(!buffer||a<0||b<=a||b>buffer.duration)throw Error('Confira o início e o fim do corte.');return [a,b]}
-  host.querySelector('.listen').onclick=async()=>{try{const [a,b]=range();audio.currentTime=a;audio.ontimeupdate=()=>{if(audio.currentTime>=b)audio.pause()};await audio.play()}catch(e){onError(e)}};
+  host.querySelector('.listen').onclick=async()=>{try{const [a,b]=range();audio.pause();cutSound?.unload();
+    cutSound=new Howl({src:[url],html5:true,format:['wav'],sprite:{corte:[1000*a,1000*(b-a)]},
+      volume:Number(host.querySelector('[name=ganho]').value)/150,
+      onplay(){status.textContent='Ouvindo corte · '+a+' – '+b+' s'},
+      onend(){status.textContent=name},onplayerror(){onError(Error('Falha ao reproduzir o corte.'))}});
+    cutSound.play('corte')}catch(e){onError(e)}};
   host.querySelector('.remove').onclick=()=>{clear();select.value=''};
   return {dispose(){closed=true;capturePort?.postMessage({cancel:true});capturePort?.close();if(recorder?.state==='recording')recorder.stop();stopMic();clear()},file(){
     if(recorder?.state==='recording')throw Error('Pare a gravação antes de salvar.');
