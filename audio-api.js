@@ -12,10 +12,10 @@ export async function request(route,params={},method='GET',body){
     return new Promise((resolve,reject)=>{pending.set(id,{resolve,reject});channel().postMessage({id,route,params,method,body});});
   }
   const url=new URL('/api/apps/service-media.music/musica/'+route,location.href);
-  url.port=location.port==='8766'?'8765':'8000';
+  if(location.protocol==='http:')url.port=location.port==='8766'?'8765':'8000';
   url.search=new URLSearchParams(params);
   const res=await fetch(url,{credentials:'include',method,headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
-  if(!res.ok)throw Error('Biblioteca · HTTP '+res.status);
+  if(!res.ok){const error=await res.json().catch(()=>({}));throw Error(typeof error.detail==='string'?error.detail:'Biblioteca · HTTP '+res.status);}
   if(route==='audio')return {chunk:await res.arrayBuffer(),size:Number(res.headers.get('X-Media-Length')),mime:res.headers.get('X-Media-Type')};
   return res.json();
 }

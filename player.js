@@ -1,3 +1,4 @@
+import {studio,importMusic} from './creation.js';
 import {globalEventBus} from '/paje-ui/js/core/EventBus.js';
 import {request} from "./audio-api.js";
 import {artwork} from "./capas.js";
@@ -56,6 +57,11 @@ function renderNav(){
   library.append(choose('Todas as músicas',()=>{selectView();gallery.querySelector('.track')?.scrollIntoView({block:'start'});},'♫'),
     choose('Curtidas',()=>selectView(null,null,true),'♥'));
   for(const list of state.playlists.filter(p=>p.nome!=='♥'))library.append(choose(list.nome+" · "+list.faixas.length,()=>selectView(null,list),'♬'));
+  menu.append(choose('Criar música',()=>studio(refreshLibrary,async path=>{
+    await refreshLibrary();
+    const track=state.tracks.find(t=>t.path===path);
+    if(track)await start(track,state.tracks);
+  }),'♫'),choose('Adicionar arquivos',()=>picker.click(),'＋'));
   nav.replaceChildren(menu,library);
 }
 function editList(list,remove=false){
@@ -148,6 +154,17 @@ function setupPlayer(){
   const status=element('output');status.setAttribute('role','status');player.append(status);
   audio.ontimeupdate=()=>{seek.max=Number.isFinite(audio.duration)?audio.duration:0;seek.value=audio.currentTime;time.textContent=format(audio.currentTime);};
   audio.onplay=audio.onpause=nowPlaying;audio.onended=()=>skip(1);audio.onerror=()=>report(Error('Não foi possível decodificar esta faixa.'));nowPlaying();
+}
+const picker=document.createElement('input');
+picker.type='file';picker.multiple=true;picker.accept='audio/*,.flac,.opus,.m4a,.aiff,.ape,.wv';
+picker.onchange=async()=>{
+  try{for(const file of picker.files)await importMusic(file);await refreshLibrary()}
+  catch(e){report(e)}finally{picker.value=''}
+};
+async function refreshLibrary(){
+  state.tracks=await request('faixas');
+  for(const track of state.tracks)Object.assign(track,await request('detalhes',{path:track.path}));
+  render();
 }
 async function init(){
   setupPlayer();
