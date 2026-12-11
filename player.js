@@ -1,3 +1,4 @@
+import {globalEventBus} from '/paje-ui/js/core/EventBus.js';
 import {request} from "./audio-api.js";
 import {artwork} from "./capas.js";
 import {barramento} from "./barramento.js";
@@ -71,6 +72,7 @@ function editList(list,remove=false){
   };input.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();save.click();}};dlg.showModal();
 }
 function renderGallery(){
+  globalEventBus.emit('beethoven:view');
   if(!gallery)return;
   const area=gallery.querySelector('.results');area.replaceChildren();
   const rows=visible(),name=state.liked?'Curtidas':state.list?.nome||state.album||'Sua biblioteca';
@@ -151,6 +153,18 @@ async function init(){
   setupPlayer();
   if(gallery){const input=element('input');input.type='search';input.placeholder='Buscar músicas, artistas e álbuns';input.oninput=()=>{state.query=input.value;renderGallery();};gallery.append(input,element('div',undefined,'results'));}
   state.tracks=await request('faixas');await reloadLists();render();
+  globalEventBus.shareView?.({
+    changed:'beethoven:view',
+    read:()=>({album:state.album,playlist:state.list?.id??null,liked:state.liked,query:state.query}),
+    apply:async view=>{
+      if(typeof view.query!=='string'||typeof view.liked!=='boolean')return;
+      if(view.playlist!==null)await reloadLists();
+      const list=state.playlists.find(p=>p.id===view.playlist)||null;
+      state.query=view.query;
+      gallery.querySelector('input').value=view.query;
+      selectView(typeof view.album==='string'?view.album:null,list,view.liked);
+    }
+  });
   for(const [i,t] of state.tracks.entries()){
     try{Object.assign(t,await request('detalhes',{path:t.path}));}
     catch(error){if(i===0)report(error);}
