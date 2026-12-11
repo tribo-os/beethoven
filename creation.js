@@ -3,7 +3,20 @@ import {request} from './audio-api.js';
 export function studio(refresh,play){
   const dialog=document.createElement('dialog');
   dialog.className='composition';
-  dialog.innerHTML='<header><h2>Estúdio de música</h2><button aria-label="Fechar">×</button></header><form><label>Título<input name="titulo" required maxlength="100"></label><label>Álbum<input name="album" required maxlength="100"></label><label>Artista<input name="artista" required maxlength="100"></label><label>Capa do álbum<input name="imagem" type="file" accept="image/*"></label><canvas width="400" height="400" aria-label="Prévia da capa"></canvas><label>Prompt · estilo e instrumentos<textarea name="estilo" required maxlength="1600" placeholder="Bossa nova, violão e voz suave"></textarea></label><label>Letra<textarea name="letra" rows="4" maxlength="6000" placeholder="[Verse]"></textarea></label><label>Duração máxima em segundos<input type="number" name="segundos" min="5" max="180" value="30" required></label><button type="submit">Salvar rascunho</button></form><output role="status"></output><h3>Minhas criações</h3><section></section>';
+  dialog.innerHTML=`<header><div><small>Beethoven / Estúdio</small><h2>Criar música</h2></div><button type="button" aria-label="Fechar">×</button></header>
+<div class="studio-body"><form id="composition-editor">
+<fieldset><legend>Composição</legend>
+<label>Descrição musical<textarea name="estilo" required maxlength="1600" rows="3" placeholder="Descreva o ritmo, os instrumentos e o clima da faixa"></textarea></label>
+<div class="studio-tags" aria-label="Adicionar estilo"><button type="button" data-tag="Bossa nova">Bossa nova</button><button type="button" data-tag="Eletrônica">Eletrônica</button><button type="button" data-tag="Acústico">Acústico</button></div>
+<label>Letra<textarea name="letra" rows="4" maxlength="6000" placeholder="Escreva a letra ou deixe em branco para um instrumental"></textarea></label>
+<div class="studio-tags"><button type="button" data-part="[Verse]">+ Verso</button><button type="button" data-part="[Chorus]">+ Refrão</button><button type="button" data-part="[Bridge]">+ Ponte</button></div></fieldset>
+<fieldset><legend>Remix com sua voz</legend><label>Gravação vocal<input name="voz" type="file" accept=".mp3,.wav,.m4a,.flac,.ogg,.opus"></label>
+<small>A voz entra desde o início, sobre o acompanhamento gerado pelo YuE2.</small><audio controls hidden></audio>
+<label>Volume da voz<input type="range" name="ganho" min="10" max="150" value="100"></label></fieldset>
+<fieldset><legend>Ficha da faixa</legend><label>Título<input name="titulo" required maxlength="100"></label><div class="studio-pair"><label>Álbum<input name="album" required maxlength="100"></label><label>Artista<input name="artista" required maxlength="100"></label></div><div class="studio-pair"><label>Duração (s)<input name="segundos" type="number" min="5" max="180" value="30" required></label><label>Semente opcional<input type="number" name="seed" min="0" max="2147483647" placeholder="Aleatória"></label></div><div class="studio-art"><canvas width="400" height="400" aria-label="Capa do álbum"></canvas><label>Imagem do álbum<input name="imagem" type="file" accept="image/*"></label></div></fieldset>
+</form><aside><h3>Minhas criações</h3><section></section></aside></div>
+<footer><output role="status"></output><button type="submit" form="composition-editor">Salvar rascunho</button></footer>
+`;
   document.body.append(dialog);
   const form=dialog.querySelector('form'),list=dialog.querySelector('section'),status=dialog.querySelector('output');
   const canvas=form.querySelector('canvas'),ctx=canvas.getContext('2d');
@@ -30,10 +43,27 @@ export function studio(refresh,play){
     catch(e){image=null;draw();showError(e);}
   };
   form.oninput=draw;draw();
+  let previewURL='';
+  const preview=form.querySelector('audio');
+  form.elements.voz.onchange=()=>{
+    if(previewURL)URL.revokeObjectURL(previewURL);
+    const file=form.elements.voz.files[0];
+    previewURL=file?URL.createObjectURL(file):'';
+    if(file)preview.src=previewURL;else preview.removeAttribute('src');
+    preview.hidden=!file;
+  };
+  for(const button of form.querySelectorAll('[data-tag],[data-part]')){
+    button.onclick=()=>{
+      const part=button.dataset.part;
+      const field=part?form.elements.letra:form.elements.estilo;
+      field.setRangeText((field.value?(part?'\n':', '):'')+(part||button.dataset.tag),field.selectionEnd,field.selectionEnd,'end');
+      field.focus();
+    };
+  }
   let timer;
   const showError=e=>status.textContent=e.message;
   dialog.querySelector('header button').onclick=()=>dialog.close();
-  dialog.onclose=()=>{clearTimeout(timer);dialog.remove()};
+  dialog.onclose=()=>{clearTimeout(timer);if(previewURL)URL.revokeObjectURL(previewURL);image?.close();dialog.remove()};
   async function update(){
     clearTimeout(timer);
     const jobs=await request('criacoes');
@@ -42,7 +72,7 @@ export function studio(refresh,play){
       const item=await request('criacoes/'+job.id);
       const row=document.createElement('details'),title=document.createElement('summary'),recipe=document.createElement('p');
       title.textContent=item.titulo+' · '+item.status;
-      recipe.textContent=[item.artista,item.album,item.estilo,item.letra,'Semente '+item.seed,item.modelo].filter(Boolean).join('\n');
+      recipe.textContent=[item.artista,item.album,item.referencia?.split('/').pop(),item.estilo,item.letra,'Semente '+item.seed,item.modelo].filter(Boolean).join('\n');
       row.append(title,recipe);
       if(['rascunho','falhou'].includes(item.status)){
         const process=document.createElement('button');process.textContent='Processar com YuE2';
@@ -62,9 +92,14 @@ export function studio(refresh,play){
     else await refresh();
   }
   form.onsubmit=async event=>{
-    event.preventDefault();const button=form.querySelector('button');button.disabled=true;
+    event.preventDefault();const button=dialog.querySelector('button[type=submit]');button.disabled=true;
     try{
-      const data=Object.fromEntries(new FormData(form));delete data.imagem;data.capa=canvas.toDataURL('image/jpeg',0.85).split(',')[1];data.rascunho=true;data.segundos=Number(data.segundos);
+      const data=Object.fromEntries(new FormData(form));delete data.imagem;delete data.voz;
+      if(data.seed==='')delete data.seed;else data.seed=Number(data.seed);
+      const voice=form.elements.voz.files[0];
+      if(voice){status.textContent='Enviando gravação…';data.referencia=await importMusic(voice);}
+      data.ganho=Number(data.ganho);
+      data.capa=canvas.toDataURL('image/jpeg',0.85).split(',')[1];data.rascunho=true;data.segundos=Number(data.segundos);
       await request('criacoes',{},'POST',data);status.textContent='Rascunho salvo. Abra a faixa em Minhas criações para processar.';await update();
     }catch(e){showError(e)}finally{button.disabled=false}
   };
@@ -80,4 +115,5 @@ export async function importMusic(file){
     const result=await request('importar',{},'POST',{id,nome:file.name,total:file.size,offset,dados:btoa(binary)});
     id=result.id;
   }
+  return 'Importadas/'+id+'/'+file.name;
 }
