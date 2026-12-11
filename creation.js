@@ -1,11 +1,12 @@
+import {artwork} from './capas.js';
 import {request} from './audio-api.js';
 
 export function studio(refresh,play){
   if(document.querySelector('.composition'))return;
   const dialog=document.createElement('article');
   dialog.className='composition';
-  dialog.innerHTML=`<header><div><h2>Criar música</h2></div><button type="button" aria-label="Fechar">×</button></header>
-<div class="studio-body"><form id="composition-editor">
+  dialog.innerHTML=`<nav class="studio-rail"><button type="button" aria-label="Voltar à biblioteca" title="Biblioteca">♫</button><button type="button" aria-label="Editar composição" title="Criar música">✎</button></nav>
+<div class="studio-body"><div class="edit-pane"><header><h2>Criar música</h2><small>YuE2</small></header><form id="composition-editor">
 <div class="studio-modes" role="group" aria-label="Modo de criação"><button type="button" aria-pressed="true">Simples</button><button type="button" aria-pressed="false">Personalizado</button></div><fieldset><legend>Composição</legend>
 <label>Descrição musical<textarea name="estilo" required maxlength="1600" rows="3" placeholder="Descreva o ritmo, os instrumentos e o clima da faixa"></textarea></label>
 <div class="studio-tags" aria-label="Adicionar estilo"><button type="button" data-tag="Bossa nova">Bossa nova</button><button type="button" data-tag="Eletrônica">Eletrônica</button><button type="button" data-tag="Acústico">Acústico</button></div>
@@ -15,8 +16,8 @@ export function studio(refresh,play){
 <small>A voz entra desde o início, sobre o acompanhamento gerado pelo YuE2.</small><audio controls hidden></audio>
 <label>Volume da voz<input type="range" name="ganho" min="10" max="150" value="100"></label></fieldset>
 <fieldset><legend>Ficha da faixa</legend><label>Título<input name="titulo" required maxlength="100"></label><div class="studio-pair"><label>Álbum<input name="album" required maxlength="100"></label><label>Artista<input name="artista" required maxlength="100"></label></div><div class="studio-pair"><label>Duração (s)<input name="segundos" type="number" min="5" max="180" value="30" required></label><label>Semente opcional<input type="number" name="seed" min="0" max="2147483647" placeholder="Aleatória"></label></div><div class="studio-art"><canvas width="400" height="400" aria-label="Capa do álbum"></canvas><label>Imagem do álbum<input name="imagem" type="file" accept="image/*"></label></div></fieldset>
-</form><aside><h3>Minhas criações</h3><section></section></aside></div>
-<footer><output role="status"></output><button type="submit" form="composition-editor">Salvar rascunho</button></footer>
+</form>
+<footer><output role="status"></output><button type="submit" form="composition-editor">Salvar rascunho</button></footer></div><div class="songs-pane"><h3>Faixas</h3><section></section></div><aside class="inspector"><h3>Detalhes da faixa</h3><div></div></aside></div>
 `;
   document.querySelector('main').append(dialog);
   const form=dialog.querySelector('form'),list=dialog.querySelector('section'),status=dialog.querySelector('output');
@@ -72,33 +73,53 @@ export function studio(refresh,play){
   }
   let timer;
   const showError=e=>status.textContent=e.message;
-  dialog.querySelector('header button').onclick=()=>dialog.close();
+  dialog.querySelector('.studio-rail button').onclick=()=>dialog.close();
+  dialog.querySelector('.studio-rail button:last-child').onclick=()=>form.elements.estilo.focus();
   dialog.close=()=>{clearTimeout(timer);if(previewURL)URL.revokeObjectURL(previewURL);image?.close();dialog.remove()};
+  let selected;
+  const inspector=dialog.querySelector('.inspector>div');
+  const node=(tag,text)=>{const el=document.createElement(tag);el.textContent=text??'';return el};
+  function select(item){
+    selected=item.id;
+    for(const row of list.children)row.setAttribute('aria-pressed',String(row.dataset.id===selected));
+    inspector.replaceChildren(artwork(item),node('h2',item.titulo),node('p',item.artista),node('small',item.album));
+    const action=node('button',item.path?'▶  Ouvir':'Processar com YuE2');
+    action.disabled=!item.path&&!['rascunho','falhou'].includes(item.status);
+    action.onclick=async()=>{
+      action.disabled=true;
+      try{if(item.path)await play(item.path);else{await request('criacoes/'+item.id+'/processar',{},'POST',{});await update()}}
+      catch(error){showError(error)}finally{action.disabled=false}
+    };
+    inspector.append(action);
+    for(const [label,value] of [['Estilo',item.estilo],['Letra',item.letra],['Gravação',item.referencia?.split('/').pop()],['Modelo',item.modelo],['Semente',item.seed]]){
+      if(value!=null&&value!=='')inspector.append(node('h4',label),node('p',value));
+    }
+  }
   async function update(){
     clearTimeout(timer);
     const jobs=await request('criacoes');
-    const nodes=[];let waiting=false;
-    for(const job of jobs.reverse()){
+    const items=await Promise.all(jobs.map(async job=>{
       const item=await request('criacoes/'+job.id);
-      const row=document.createElement('details'),title=document.createElement('summary'),recipe=document.createElement('p');
-      title.textContent=item.titulo+' · '+item.status;
-      recipe.textContent=[item.artista,item.album,item.referencia?.split('/').pop(),item.estilo,item.letra,'Semente '+item.seed,item.modelo].filter(Boolean).join('\n');
-      row.append(title,recipe);
-      if(['rascunho','falhou'].includes(item.status)){
-        const process=document.createElement('button');process.textContent='Processar com YuE2';
-        process.onclick=async()=>{process.disabled=true;try{await request('criacoes/'+job.id+'/processar',{},'POST',{});await update()}catch(e){showError(e);process.disabled=false}};
-        row.append(process);
-      }
-      if(item.path){
-        const button=document.createElement('button');button.textContent='Ouvir';button.onclick=async()=>{try{await play(item.path)}catch(e){showError(e)}};row.append(button);
-      }else if(item.status==='na fila')waiting=true;
-      nodes.push(row);
+      if(item.path)Object.assign(item,await request('detalhes',{path:item.path}));
+      return item;
+    }));
+    const known=new Set(items.map(t=>t.path));
+    for(const t of await request('faixas')){
+      if(known.has(t.path))continue;
+      const meta=await request('detalhes',{path:t.path});
+      items.push({...meta,id:t.path,path:t.path,titulo:meta.title,artista:meta.artist,status:'Biblioteca'});
     }
     if(!dialog.isConnected)return;
-    const opened=new Set([...list.querySelectorAll('details[open]')].map(el=>el.dataset.id));
-    nodes.forEach((node,i)=>{node.dataset.id=jobs[i].id;node.open=opened.has(node.dataset.id)});
-    list.replaceChildren(...nodes);
-    if(waiting)timer=setTimeout(()=>update().catch(showError),2500);
+    list.replaceChildren();
+    for(const item of items){
+      const row=node('button');row.dataset.id=item.id;row.className='studio-track';
+      const text=node('span');text.append(node('strong',item.titulo),node('small',item.artista||item.album),node('small',item.estilo||item.status));
+      row.append(artwork(item),text,node('small',item.duration?Math.floor(item.duration/60)+':'+String(Math.floor(item.duration%60)).padStart(2,'0'):item.status));
+      row.onclick=()=>select(item);list.append(row);
+    }
+    if(items.length)select(items.find(i=>i.id===selected)||items.find(i=>i.cover)||items[0]);
+    else list.append(node('p','Suas faixas aparecerão aqui.'));
+    if(items.some(i=>i.status==='na fila'))timer=setTimeout(()=>update().catch(showError),2500);
     else await refresh();
   }
   form.onsubmit=async event=>{
@@ -110,7 +131,7 @@ export function studio(refresh,play){
       if(voice&&!form.elements.voz.disabled){status.textContent='Enviando gravação…';data.referencia=await importMusic(voice);}
       data.ganho=Number(data.ganho||100);
       data.capa=canvas.toDataURL('image/jpeg',0.85).split(',')[1];data.rascunho=true;data.segundos=Number(data.segundos);
-      await request('criacoes',{},'POST',data);status.textContent='Rascunho salvo. Abra a faixa em Minhas criações para processar.';await update();
+      selected=(await request('criacoes',{},'POST',data)).id;status.textContent='Rascunho salvo. Selecione Processar com YuE2 nos detalhes.';await update();
     }catch(e){showError(e)}finally{button.disabled=false}
   };
   update().catch(showError);
