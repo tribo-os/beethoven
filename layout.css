@@ -3,3 +3,5 @@ music-library, music-tracks { grid-row:1/10; min-height:0; overflow:auto; backgr
 music-player { grid-column:1/-1; grid-row:10; min-width:0 }
 button { cursor:pointer; color:inherit; background:transparent; border:none }
 @media(max-width:560px) { main {grid-template-columns:112px minmax(0,1fr)} }
+
+.composition canvas{width:6rem;height:6rem;object-fit:cover;border-radius:var(--radius,8px)}

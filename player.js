@@ -24,7 +24,9 @@ const albumName=t=>t.album||'Sem álbum';
 function visible(){
   const query=state.query.toLocaleLowerCase();
   const ids=state.liked?state.likes?.faixas||[]:state.list?.faixas;
-  return state.tracks.filter(t=>(!ids||ids.includes(t.path))&&(!state.album||albumName(t)===state.album)&&[t.title,t.artist,t.album].join(' ').toLocaleLowerCase().includes(query));
+  const matches=state.tracks.filter(t=>(!ids||ids.includes(t.path))&&(!state.album||albumName(t)===state.album)&&[t.title,t.artist,t.album].join(' ').toLocaleLowerCase().includes(query));
+  if(ids)matches.sort((a,b)=>Number(state.likes?.faixas.includes(b.path)||false)-Number(state.likes?.faixas.includes(a.path)||false)||ids.indexOf(a.path)-ids.indexOf(b.path));
+  return matches;
 }
 function selectView(album=null,list=null,liked=false){Object.assign(state,{album,list,liked});render();}
 async function reloadLists(){
@@ -91,6 +93,19 @@ function renderGallery(){
     for(const list of state.playlists.filter(p=>p.nome!=='♥').slice(0,5))shortcut(list.nome,'♬',()=>selectView(null,list));
     for(const album of [...new Set(rows.map(albumName))].slice(0,6-shortcuts.children.length))shortcut(album,'♫',()=>selectView(album));
     area.append(shortcuts);
+  }
+  if(state.album){
+    const select=element('select',undefined,'paje-select');
+    select.setAttribute('aria-label','Adicionar álbum à playlist');
+    select.add(new Option('Adicionar álbum à playlist',''));
+    for(const p of state.playlists.filter(p=>p.nome!=='♥'))select.add(new Option(p.nome,String(p.id)));
+    select.onchange=async()=>{
+      const list=state.playlists.find(p=>String(p.id)===select.value);
+      if(!list)return;
+      const paths=state.tracks.filter(t=>albumName(t)===state.album).map(t=>t.path);
+      try{await request('playlists/'+list.id,{},'PUT',{nome:list.nome,faixas:[...new Set([...list.faixas,...paths])]});await reloadLists();render();}catch(e){report(e)}
+    };
+    area.append(select);
   }
   if(state.list)area.append(button('Renomear',()=>editList(state.list)),button('Excluir playlist',()=>editList(state.list,true)));
   if(!state.album&&!state.list&&!state.liked&&!state.query){
@@ -189,4 +204,12 @@ async function init(){
   }
   render();
 }
-init().catch(report);
+async function watchLibrary(){
+  try{
+    if(!document.hidden){
+      const tracks=await request('faixas');
+      if(tracks.length!==state.tracks.length||tracks.some((t,i)=>t.path!==state.tracks[i]?.path))await refreshLibrary();
+    }
+  }catch(error){report(error)}finally{setTimeout(watchLibrary,8000)}
+}
+init().then(()=>setTimeout(watchLibrary,8000)).catch(report);
