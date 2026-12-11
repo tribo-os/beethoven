@@ -22,3 +22,8 @@ SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
 CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+icon.svg is the Amarok icon from the Papirus icon theme.
+Copyright 2016-2017 Alexey Varfolomeev, Sergei Eremenko and Papirus Development Team.
+Source: https://github.com/PapirusDevelopmentTeam/papirus-icon-theme
+License: GNU GPL version 3, included in licenses/icon-GPL-3.txt.
