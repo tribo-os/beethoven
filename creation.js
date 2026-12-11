@@ -162,7 +162,7 @@ export function studio(refresh,play,library){
       }),act('download','Baixar áudio',async()=>download(await audioFile(item))));
     }else{
       const process=node('button','Processar com YuE2');process.disabled=!['rascunho','falhou'].includes(item.status);
-      process.onclick=async()=>{process.disabled=true;trackedJob=item.id;announce(item.titulo+' · Enviando ao YuE2…',true);try{await request('criacoes/'+item.id+'/processar',{},'POST',{});await update()}catch(e){announce(item.titulo+' · '+e.message);showError(e);process.disabled=false}};actions.append(process);
+      process.onclick=async()=>{process.disabled=true;status.textContent='';trackedJob=item.id;announce(item.titulo+' · Enviando ao YuE2…',true);try{await request('criacoes/'+item.id+'/processar',{},'POST',{});await update()}catch(e){announce(item.titulo+' · '+e.message);showError(e);process.disabled=false}};actions.append(process);
     }
     inspector.append(actions,metadata);syncLikes();
     if(item.estilo){metadata.append(node('h4','Estilos e tags'));const tags=node('div');tags.className='song-tags';for(const tag of item.estilo.split(/[,;]/).map(t=>t.trim()).filter(Boolean))tags.append(node('span',tag));metadata.append(tags)}
@@ -197,7 +197,7 @@ export function studio(refresh,play,library){
     for(const item of items){
       const row=node('button');row.dataset.id=item.id;row.className='studio-track';
       const text=node('span');text.append(node('strong',item.titulo),node('small',item.artista||item.album),node('small',item.estilo||item.status));
-      row.append(artwork(item),text,node('small',item.duration?Math.floor(item.duration/60)+':'+String(Math.floor(item.duration%60)).padStart(2,'0'):item.status));
+      row.append(artwork(item),text,node('small',item.duration?Math.floor(item.duration/60)+':'+String(Math.floor(item.duration%60)).padStart(2,'0'):(item.fase||item.status)));
       row.onclick=()=>select(item);list.append(row);
     }
     if(items.length)select(items.find(i=>i.id===selected)||items.find(i=>i.cover)||items[0]);
