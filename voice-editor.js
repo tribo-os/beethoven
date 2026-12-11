@@ -30,19 +30,26 @@ export function voiceEditor(host,onError){
   let library;
   picker.onclick=()=>{if(!library?.open)library=showSoundLibrary(picker,open)};
   host.ondragover=e=>e.preventDefault();host.ondrop=async e=>{e.preventDefault();try{if(e.dataTransfer.files[0])await open(e.dataTransfer.files[0])}catch(err){onError(err)}};
-  let capturePort;
+  let capturePort, connectionTimer;
   record.onclick=async()=>{
     if(location.origin==='http://127.0.0.1:8001' && parent!==window){
       const channel=new MessageChannel();capturePort=channel.port1;record.disabled=true;
+      status.textContent='Abrindo o gravador do desktop…';
+      connectionTimer=setTimeout(()=>{
+        capturePort?.postMessage({cancel:true});capturePort?.close();capturePort=null;record.disabled=false;
+        status.textContent='O desktop não respondeu. Feche e reabra o Beethoven para tentar novamente.';
+      },4000);
       capturePort.onmessage=async({data})=>{
-        capturePort.close();capturePort=null;record.disabled=false;
+        clearTimeout(connectionTimer);
+        if(data.ready){status.textContent='Gravador aberto no desktop.';return}
+        capturePort.close();capturePort=null;record.disabled=false;status.textContent=data.error||'';
         try{if(data.error)throw Error(data.error);if(data.blob)await open(new File([data.blob],'Voz-'+Date.now(),{type:data.blob.type}))}
         catch(e){onError(e)}
       };
       parent.postMessage({type:'beethoven:record'},'http://127.0.0.1:8000',[channel.port2]);return;
     }
     if(recorder?.state==='recording'){recorder.stop();return}
-    record.disabled=true;
+    record.disabled=true;status.textContent='Aguardando acesso ao microfone…';
     try{
       const incoming=await navigator.mediaDevices.getUserMedia({audio:true});
       if(closed){incoming.getTracks().forEach(t=>t.stop());return}
@@ -51,7 +58,7 @@ export function voiceEditor(host,onError){
       recorder.onstop=async()=>{stopMic();record.textContent='Gravar microfone';if(closed)return;
         try{await open(new File(chunks,['Voz',Date.now()].join('-'),{type:recorder.mimeType}))}catch(e){onError(e)}};
       recorder.start();status.textContent='Microfone gravando';record.textContent='Parar gravação';
-    }catch(e){stopMic();onError(Error('Microfone indisponível. Verifique a permissão deste site no navegador. '+e.name))}
+    }catch(e){stopMic();status.textContent='Microfone indisponível: '+e.name;onError(Error('Microfone indisponível. Verifique a permissão deste site no navegador. '+e.name))}
     finally{record.disabled=false}
   };
   function range(){const a=Number(start.value),b=Number(end.value);if(!buffer||a<0||b<=a||b>buffer.duration)throw Error('Confira o início e o fim do corte.');return [a,b]}
@@ -62,7 +69,7 @@ export function voiceEditor(host,onError){
       onend(){status.textContent=name},onplayerror(){onError(Error('Falha ao reproduzir o corte.'))}});
     cutSound.play('corte')}catch(e){onError(e)}};
   host.querySelector('.remove').onclick=()=>{clear()};
-  return {dispose(){closed=true;library?.close();capturePort?.postMessage({cancel:true});capturePort?.close();if(recorder?.state==='recording')recorder.stop();stopMic();clear()},file(){
+  return {dispose(){closed=true;clearTimeout(connectionTimer);library?.close();capturePort?.postMessage({cancel:true});capturePort?.close();if(recorder?.state==='recording')recorder.stop();stopMic();clear()},file(){
     if(recorder?.state==='recording')throw Error('Pare a gravação antes de salvar.');
     if(!buffer)return null;
     const [a,b]=range(),first=Math.floor(a*buffer.sampleRate),count=Math.floor(b*buffer.sampleRate)-first;
