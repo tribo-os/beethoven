@@ -1,14 +1,13 @@
-import {request} from './audio-api.js';
-import {audioFile} from './studio-actions.js';
+import {showSoundLibrary} from './sound-library.js';
 
 export function voiceEditor(host,onError){
-  host.innerHTML=`<legend>Edição de voz</legend><label>Gravação da biblioteca<select><option value="">Escolha uma faixa</option></select></label>
+  host.innerHTML=`<legend>Edição de voz</legend><button type="button" class="library-picker">Escolher som da biblioteca</button>
   <button type="button" class="record">Gravar microfone</button><small>Você também pode soltar um arquivo de áudio aqui.</small>
   <output aria-live="polite"></output><audio controls hidden></audio>
   <div class="studio-pair"><label>Cortar de (s)<input data-from type="number" min="0" step="0.01" value="0"></label><label>Até (s)<input data-to type="number" min="0" step="0.01"></label></div>
   <label>Inserir na música em (s)<input name="entrada" type="number" min="0" max="899" step="0.01" value="0"></label>
   <label>Volume da voz<input type="range" name="ganho" min="10" max="150" value="100"></label><div><button type="button" class="listen">Ouvir corte</button> <button type="button" class="remove">Remover voz</button></div>`;
-  const select=host.querySelector('select'),audio=host.querySelector('audio'),record=host.querySelector('.record'),status=host.querySelector('output');
+  const picker=host.querySelector('.library-picker'),audio=host.querySelector('audio'),record=host.querySelector('.record'),status=host.querySelector('output');
   const start=host.querySelector('[data-from]'),end=host.querySelector('[data-to]');
   let cutSound;
   let buffer,stream,recorder,url='',name='',version=0,closed=false;
@@ -28,8 +27,8 @@ export function voiceEditor(host,onError){
       end.value=Math.floor(buffer.duration*100)/100;start.max=end.max=end.value;status.textContent=name;
     }finally{await ctx.close()}
   }
-  request('faixas').then(rows=>{for(const row of rows)select.add(new Option(row.path,row.path))}).catch(onError);
-  select.onchange=async()=>{try{if(select.value)await open(await audioFile({titulo:select.selectedOptions[0].text.split('/').pop(),path:select.value}));else clear()}catch(e){onError(e)}};
+  let library;
+  picker.onclick=()=>{if(!library?.open)library=showSoundLibrary(picker,open)};
   host.ondragover=e=>e.preventDefault();host.ondrop=async e=>{e.preventDefault();try{if(e.dataTransfer.files[0])await open(e.dataTransfer.files[0])}catch(err){onError(err)}};
   let capturePort;
   record.onclick=async()=>{
@@ -62,8 +61,8 @@ export function voiceEditor(host,onError){
       onplay(){status.textContent='Ouvindo corte · '+a+' – '+b+' s'},
       onend(){status.textContent=name},onplayerror(){onError(Error('Falha ao reproduzir o corte.'))}});
     cutSound.play('corte')}catch(e){onError(e)}};
-  host.querySelector('.remove').onclick=()=>{clear();select.value=''};
-  return {dispose(){closed=true;capturePort?.postMessage({cancel:true});capturePort?.close();if(recorder?.state==='recording')recorder.stop();stopMic();clear()},file(){
+  host.querySelector('.remove').onclick=()=>{clear()};
+  return {dispose(){closed=true;library?.close();capturePort?.postMessage({cancel:true});capturePort?.close();if(recorder?.state==='recording')recorder.stop();stopMic();clear()},file(){
     if(recorder?.state==='recording')throw Error('Pare a gravação antes de salvar.');
     if(!buffer)return null;
     const [a,b]=range(),first=Math.floor(a*buffer.sampleRate),count=Math.floor(b*buffer.sampleRate)-first;
