@@ -1,3 +1,5 @@
+import {openSettings} from './settings.js';
+import {iconButton as settingsButton} from './studio-actions.js';
 import {iconButton} from './studio-actions.js';
 import {studio,importMusic} from './creation.js';
 import {globalEventBus} from '/paje-ui/js/core/EventBus.js';
@@ -70,7 +72,7 @@ function renderNav(){
     else if(name==='Playlists'){selectView();nav.querySelector('.my-library').scrollIntoView({block:'nearest'});}
     else selectView();
   }}),'♫'),choose('Adicionar arquivos',()=>picker.click(),'＋'));
-  nav.replaceChildren(menu,library);
+  nav.replaceChildren(menu,library,settingsButton('shield','Perfil e configurações',openSettings));
 }
 function editList(list,remove=false){
   const dlg=element('dialog'),form=element('section');
