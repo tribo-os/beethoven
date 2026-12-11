@@ -30,7 +30,17 @@ export function voiceEditor(host,onError){
   request('faixas').then(rows=>{for(const row of rows)select.add(new Option(row.path,row.path))}).catch(onError);
   select.onchange=async()=>{try{if(select.value)await open(await audioFile({titulo:select.selectedOptions[0].text.split('/').pop(),path:select.value}));else clear()}catch(e){onError(e)}};
   host.ondragover=e=>e.preventDefault();host.ondrop=async e=>{e.preventDefault();try{if(e.dataTransfer.files[0])await open(e.dataTransfer.files[0])}catch(err){onError(err)}};
+  let capturePort;
   record.onclick=async()=>{
+    if(location.origin==='http://127.0.0.1:8001' && parent!==window){
+      const channel=new MessageChannel();capturePort=channel.port1;record.disabled=true;
+      capturePort.onmessage=async({data})=>{
+        capturePort.close();capturePort=null;record.disabled=false;
+        try{if(data.error)throw Error(data.error);if(data.blob)await open(new File([data.blob],'Voz-'+Date.now(),{type:data.blob.type}))}
+        catch(e){onError(e)}
+      };
+      parent.postMessage({type:'beethoven:record'},'http://127.0.0.1:8000',[channel.port2]);return;
+    }
     if(recorder?.state==='recording'){recorder.stop();return}
     record.disabled=true;
     try{
@@ -47,7 +57,7 @@ export function voiceEditor(host,onError){
   function range(){const a=Number(start.value),b=Number(end.value);if(!buffer||a<0||b<=a||b>buffer.duration)throw Error('Confira o início e o fim do corte.');return [a,b]}
   host.querySelector('.listen').onclick=async()=>{try{const [a,b]=range();audio.currentTime=a;audio.ontimeupdate=()=>{if(audio.currentTime>=b)audio.pause()};await audio.play()}catch(e){onError(e)}};
   host.querySelector('.remove').onclick=()=>{clear();select.value=''};
-  return {dispose(){closed=true;if(recorder?.state==='recording')recorder.stop();stopMic();clear()},file(){
+  return {dispose(){closed=true;capturePort?.postMessage({cancel:true});capturePort?.close();if(recorder?.state==='recording')recorder.stop();stopMic();clear()},file(){
     if(recorder?.state==='recording')throw Error('Pare a gravação antes de salvar.');
     if(!buffer)return null;
     const [a,b]=range(),first=Math.floor(a*buffer.sampleRate),count=Math.floor(b*buffer.sampleRate)-first;
