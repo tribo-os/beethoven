@@ -1,0 +1,61 @@
+import {request} from './audio-api.js';
+import {audioFile} from './studio-actions.js';
+
+export function voiceEditor(host,onError){
+  host.innerHTML=`<legend>Edição de voz</legend><label>Gravação da biblioteca<select><option value="">Escolha uma faixa</option></select></label>
+  <button type="button" class="record">Gravar microfone</button><small>Você também pode soltar um arquivo de áudio aqui.</small>
+  <output aria-live="polite"></output><audio controls hidden></audio>
+  <div class="studio-pair"><label>Cortar de (s)<input data-from type="number" min="0" step="0.01" value="0"></label><label>Até (s)<input data-to type="number" min="0" step="0.01"></label></div>
+  <label>Inserir na música em (s)<input name="entrada" type="number" min="0" max="899" step="0.01" value="0"></label>
+  <label>Volume da voz<input type="range" name="ganho" min="10" max="150" value="100"></label><div><button type="button" class="listen">Ouvir corte</button> <button type="button" class="remove">Remover voz</button></div>`;
+  const select=host.querySelector('select'),audio=host.querySelector('audio'),record=host.querySelector('.record'),status=host.querySelector('output');
+  const start=host.querySelector('[data-from]'),end=host.querySelector('[data-to]');
+  let buffer,stream,recorder,url='',name='',version=0,closed=false;
+  function stopMic(){stream?.getTracks().forEach(track=>track.stop());stream=null}
+  function clear(){
+    version++;audio.pause();audio.removeAttribute('src');audio.hidden=true;buffer=null;
+    if(url)URL.revokeObjectURL(url);url='';name='';start.value=0;end.value='';status.textContent='';
+  }
+  async function open(file){
+    clear();const revision=version;
+    if(file.size>64*1024*1024)throw Error('Escolha uma gravação de até 64 MB.');
+    const ctx=new AudioContext();
+    try{
+      const decoded=await ctx.decodeAudioData(await file.arrayBuffer());
+      if(closed||revision!==version)return;
+      buffer=decoded;name=file.name;url=URL.createObjectURL(file);audio.src=url;audio.hidden=false;
+      end.value=Math.floor(buffer.duration*100)/100;start.max=end.max=end.value;status.textContent=name;
+    }finally{await ctx.close()}
+  }
+  request('faixas').then(rows=>{for(const row of rows)select.add(new Option(row.path,row.path))}).catch(onError);
+  select.onchange=async()=>{try{if(select.value)await open(await audioFile({titulo:select.selectedOptions[0].text.split('/').pop(),path:select.value}));else clear()}catch(e){onError(e)}};
+  host.ondragover=e=>e.preventDefault();host.ondrop=async e=>{e.preventDefault();try{if(e.dataTransfer.files[0])await open(e.dataTransfer.files[0])}catch(err){onError(err)}};
+  record.onclick=async()=>{
+    if(recorder?.state==='recording'){recorder.stop();return}
+    record.disabled=true;
+    try{
+      const incoming=await navigator.mediaDevices.getUserMedia({audio:true});
+      if(closed){incoming.getTracks().forEach(t=>t.stop());return}
+      stream=incoming;recorder=new MediaRecorder(stream);const chunks=[];
+      recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
+      recorder.onstop=async()=>{stopMic();record.textContent='Gravar microfone';if(closed)return;
+        try{await open(new File(chunks,['Voz',Date.now()].join('-'),{type:recorder.mimeType}))}catch(e){onError(e)}};
+      recorder.start();status.textContent='Microfone gravando';record.textContent='Parar gravação';
+    }catch(e){stopMic();onError(Error('Microfone indisponível. Verifique a permissão deste site no navegador. '+e.name))}
+    finally{record.disabled=false}
+  };
+  function range(){const a=Number(start.value),b=Number(end.value);if(!buffer||a<0||b<=a||b>buffer.duration)throw Error('Confira o início e o fim do corte.');return [a,b]}
+  host.querySelector('.listen').onclick=async()=>{try{const [a,b]=range();audio.currentTime=a;audio.ontimeupdate=()=>{if(audio.currentTime>=b)audio.pause()};await audio.play()}catch(e){onError(e)}};
+  host.querySelector('.remove').onclick=()=>{clear();select.value=''};
+  return {dispose(){closed=true;if(recorder?.state==='recording')recorder.stop();stopMic();clear()},file(){
+    if(recorder?.state==='recording')throw Error('Pare a gravação antes de salvar.');
+    if(!buffer)return null;
+    const [a,b]=range(),first=Math.floor(a*buffer.sampleRate),count=Math.floor(b*buffer.sampleRate)-first;
+    const bytes=new ArrayBuffer(44+2*count),view=new DataView(bytes);
+    const tag=(i,t)=>[...t].forEach((c,j)=>view.setUint8(i+j,c.charCodeAt(0)));
+    tag(0,'RIFF');view.setUint32(4,36+2*count,true);tag(8,'WAVE');tag(12,'fmt ');view.setUint32(16,16,true);view.setUint16(20,1,true);view.setUint16(22,1,true);view.setUint32(24,buffer.sampleRate,true);view.setUint32(28,buffer.sampleRate*2,true);view.setUint16(32,2,true);view.setUint16(34,16,true);tag(36,'data');view.setUint32(40,2*count,true);
+    const channels=Array.from({length:buffer.numberOfChannels},(_,i)=>buffer.getChannelData(i));
+    for(let i=0;i<count;i++){let v=0;for(const channel of channels)v+=channel[first+i];view.setInt16(44+i*2,Math.round(Math.max(-1,Math.min(1,v/channels.length))*32767),true)}
+    return new File([bytes],name.replace(/\.[^.]+$/,'').slice(0,140)+' - corte.wav',{type:'audio/wav'});
+  }};
+}

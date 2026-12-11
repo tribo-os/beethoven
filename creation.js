@@ -1,3 +1,4 @@
+import {voiceEditor} from './voice-editor.js';
 import {iconButton,audioFile,download,master} from './studio-actions.js';
 import {artwork} from './capas.js';
 import {request} from './audio-api.js';
@@ -13,9 +14,7 @@ export function studio(refresh,play,library){
 <div class="studio-tags" aria-label="Adicionar estilo"><button type="button" data-tag="Bossa nova">Bossa nova</button><button type="button" data-tag="Eletrônica">Eletrônica</button><button type="button" data-tag="Acústico">Acústico</button></div>
 <label class="custom-control">Letra<textarea name="letra" rows="4" maxlength="6000" placeholder="Escreva a letra ou deixe em branco para um instrumental"></textarea></label>
 <div class="studio-tags custom-control"><button type="button" data-part="[Intro]">+ Introdução</button><button type="button" data-part="[Outro]">+ Final</button><button type="button" data-part="[Verse]">+ Verso</button><button type="button" data-part="[Chorus]">+ Refrão</button><button type="button" data-part="[Bridge]">+ Ponte</button></div></fieldset>
-<fieldset class="custom-control"><legend>Remix com sua voz</legend><label>Gravação vocal<input name="voz" type="file" accept=".mp3,.wav,.m4a,.flac,.ogg,.opus"></label>
-<small>A voz entra desde o início, sobre o acompanhamento gerado pelo YuE2.</small><audio controls hidden></audio>
-<label>Volume da voz<input type="range" name="ganho" min="10" max="150" value="100"></label></fieldset>
+<fieldset class="custom-control voice-edit"></fieldset>
 <fieldset><legend>Ficha da faixa</legend><label>Título<input name="titulo" required maxlength="100"></label><div class="studio-pair"><label>Álbum<input name="album" required maxlength="100"></label><label>Artista<input name="artista" required maxlength="100"></label></div><div class="studio-pair"><label>Duração máxima (segundos)<input name="segundos" type="number" min="5" max="900" value="180" required></label><label>Semente opcional<input type="number" name="seed" min="0" max="2147483647" placeholder="Aleatória"></label></div><div class="studio-art"><canvas width="400" height="400" aria-label="Capa do álbum"></canvas><label>Imagem do álbum<input name="imagem" type="file" accept="image/*"></label></div></fieldset>
 <details class="custom-control advanced"><summary>Parâmetros avançados</summary><label>Temperatura<input name="temperatura" type="number" min=".01" max="5" step=".01" value="1.25"></label><label>Top P<input name="top_p" type="number" min=".01" max="1" step=".01" value=".95"></label><label>Top K<input name="top_k" type="number" min="1" max="1024" value="100"></label><label>Etapas de difusão<input name="etapas" type="number" min="1" max="64" value="32"></label></details></form>
 <footer><output role="status"></output><button type="submit" form="composition-editor">Salvar rascunho</button></footer></div><div class="songs-pane"><h3>Faixas</h3><section></section></div><aside class="inspector"><h3>Detalhes da faixa</h3><div></div></aside></div>
@@ -55,15 +54,8 @@ export function studio(refresh,play,library){
     }
   };
   modes.forEach((button,index)=>button.onclick=()=>setMode(index));setMode(0);
-  let previewURL='';
-  const preview=form.querySelector('audio');
-  form.elements.voz.onchange=()=>{
-    if(previewURL)URL.revokeObjectURL(previewURL);
-    const file=form.elements.voz.files[0];
-    previewURL=file?URL.createObjectURL(file):'';
-    if(file)preview.src=previewURL;else preview.removeAttribute('src');
-    preview.hidden=!file;
-  };
+  const voicePane=form.querySelector('.voice-edit');
+  const editor=voiceEditor(voicePane,e=>status.textContent=e.message);
   for(const button of form.querySelectorAll('[data-tag],[data-part]')){
     button.onclick=()=>{
       const part=button.dataset.part;
@@ -86,7 +78,7 @@ export function studio(refresh,play,library){
       dialog.close();library.navigate(label);
     }));
   }
-  dialog.close=()=>{clearTimeout(timer);if(previewURL)URL.revokeObjectURL(previewURL);image?.close();document.removeEventListener('beethoven:favoritos',syncLikes);dialog.remove()};
+  dialog.close=()=>{clearTimeout(timer);editor.dispose();image?.close();document.removeEventListener('beethoven:favoritos',syncLikes);dialog.remove()};
   const syncLikes=()=>{const btn=inspector.querySelector('[data-favorite]');if(btn)btn.setAttribute('aria-pressed',String(library.liked(btn.dataset.favorite)))};
   document.addEventListener('beethoven:favoritos',syncLikes);
   let selected;
@@ -164,8 +156,8 @@ export function studio(refresh,play,library){
     try{
       const data=Object.fromEntries(new FormData(form));data.instrumental=form.elements.instrumental.checked;delete data.imagem;delete data.voz;
       if(data.seed==='')delete data.seed;else data.seed=Number(data.seed);
-      const voice=form.elements.voz.files[0];
-      if(voice&&!form.elements.voz.disabled){status.textContent='Enviando gravação…';data.referencia=await importMusic(voice);}
+      const voice=voicePane.hidden?null:editor.file();
+      if(voice){status.textContent='Enviando gravação…';data.referencia=await importMusic(voice);}
       data.ganho=Number(data.ganho||100);
       data.capa=canvas.toDataURL('image/jpeg',0.85).split(',')[1];data.rascunho=true;data.segundos=Number(data.segundos);
       selected=(await request('criacoes',{},'POST',data)).id;status.textContent='Rascunho salvo. Selecione Processar com YuE2 nos detalhes.';await update();
